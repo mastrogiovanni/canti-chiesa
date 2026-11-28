@@ -64,7 +64,7 @@ uv run python server.py
 In un terminale locale sul Pi aprire Chromium in modalità kiosk:
 
 ```sh
-chromium --kiosk --noerrdialogs http://127.0.0.1:8787/
+chromium --kiosk --start-fullscreen --noerrdialogs --disable-infobars --no-first-run http://127.0.0.1:8787/
 ```
 
 Per l'avvio automatico, copiare i file in `deploy/` nelle posizioni indicate, sostituendo `pi` con il nome utente effettivo. Il servizio userà l'interprete dell'ambiente creato da uv (`.venv/bin/python`). Per esempio:
@@ -78,6 +78,14 @@ sudo systemctl enable --now canti.service
 ```
 
 Mantieni SSH abilitato con autenticazione a chiave e disabilita login grafico locale se vuoi gestire il Pi solo da remoto. La sessione grafica kiosk deve comunque partire per pilotare il proiettore. Per il comando Chromium, alcune immagini Raspberry Pi OS usano il nome `chromium-browser`: controllare con `command -v chromium chromium-browser` e modificare il file desktop di conseguenza.
+
+Se resta visibile la barra del desktop (non quella del browser), con Raspberry Pi OS Bookworm/labwc avvia Chromium dall'autostart di labwc. Aggiungi questa riga a `~/.config/labwc/autostart` e rimuovi `canti-kiosk.desktop` da `~/.config/autostart` per evitare due istanze:
+
+```sh
+chromium --kiosk --start-fullscreen --noerrdialogs --disable-infobars --no-first-run http://127.0.0.1:8787/ &
+```
+
+L'autostart labwc è il metodo mostrato nella [guida Raspberry Pi alla modalità kiosk](https://www.raspberrypi.com/tutorials/how-to-use-a-raspberry-pi-in-kiosk-mode/). Se invece resta la barra di Chromium, verifica che il processo parta davvero con `--kiosk` (non solo `--start-fullscreen`).
 
 ## HDMI: cosa si può controllare
 
