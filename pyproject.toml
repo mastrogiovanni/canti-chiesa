@@ -1,7 +1,7 @@
 [project]
 name = "canti-in-chiesa-server"
 version = "0.1.0"
-description = "Server REST per proiettare testi di canti su Raspberry Pi"
+description = "Regia (PWA) e proiezione dei canti in chiesa su Raspberry Pi"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []

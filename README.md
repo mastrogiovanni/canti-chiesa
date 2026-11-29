@@ -1,100 +1,226 @@
-# Canti in Chiesa — proiezione su Raspberry Pi
+# Canti in Chiesa — regia e proiezione su Raspberry Pi
 
-Server REST leggero, senza dipendenze Python esterne, gestito come progetto [uv](https://docs.astral.sh/uv/). Il Raspberry Pi riceve il testo e lo impagina localmente; il browser del Pi mostra le slide su HDMI. La proiezione è bianca su nero, centrata e leggibile, con 2–4 righe per slide.
+Un Raspberry Pi collegato al proiettore via HDMI mostra a tutto schermo il testo dei canti. Dal telefono o dal tablet, con un'app installabile (PWA) protetta da un codice di accesso, si sceglie il canto e si passa da una strofa all'altra. Prima della celebrazione si prepara la **scaletta**: durante la Messa si passa al canto successivo con un tocco, senza cercarlo.
 
-## Hardware consigliato
+- Server Python senza dipendenze esterne (`server.py`), che serve sia l'app sia la pagina di proiezione.
+- Canti: un file `.txt` per canto nella cartella `canti/`. Le modifiche ai file sono lette subito, senza riavviare.
+- Celebrazioni salvate in `data/celebrazioni.json`, condivise fra tutti i dispositivi collegati.
+- Più telefoni possono pilotare insieme: tutti vedono in tempo reale cosa è proiettato.
 
-Raspberry Pi 4 Model B con 2 GB di RAM, Raspberry Pi OS Desktop 64-bit e collegamento HDMI0 → proiettore. È più che sufficiente per testo in Full HD. Il Pi va collegato alla rete Ethernet o Wi-Fi della parrocchia; assegnargli un indirizzo DHCP riservato rende stabile il collegamento SSH.
-
-## API
-
-Il server ascolta solo su `127.0.0.1:8787`, così la porta REST non è esposta in rete. Dal computer di regia apri un tunnel:
-
-```sh
-ssh -N -L 8787:127.0.0.1:8787 pi@IP_DEL_RASPBERRY
+```
+ Telefono / tablet (PWA)  ──Wi-Fi──►  Raspberry Pi  ──HDMI──►  Proiettore
+   sceglie canto e strofa           server.py + Chromium kiosk
 ```
 
-Lascia il tunnel aperto. Le chiamate REST locali al computer (`http://127.0.0.1:8787`) arrivano al Pi. Il testo usa righe separate e righe vuote per separare le strofe. La risposta di `/api/song/load` include le slide create e il numero di pagine.
+## Formato dei canti
 
-1. Avvia una nuova canzone (opzionale titolo):
+Un file di testo UTF-8 per canto in `canti/`. Il nome del file è il titolo; le strofe sono separate da una riga vuota. Ogni strofa diventa una schermata e ogni riga del file resta una riga intera sullo schermo.
 
-```sh
-curl -X POST http://127.0.0.1:8787/api/song/start \
-  -H 'Content-Type: application/json' -d '{"title":"Il Signore è il mio pastore"}'
+```text
+# tag: ingresso, natale
+# autore: J. F. Wade
+
+Adeste fideles, laeti triumphantes,
+venite, venite in Bethlehem.
+Natum videte Regem angelorum.
+
+[Rit.]
+Venite adoremus, venite adoremus,
+venite adoremus Dominum.
+
+En grege relicto, humiles ad cunas
+vocati pastores approperant.
 ```
 
-2. Carica il testo, non immagini o slide precalcolate:
+Le righe iniziali `# chiave: valore` sono facoltative: `titolo` (se diverso dal nome del file), `autore` e `tag` (servono da filtri nell'elenco). Una riga `[Rit.]` (o `[Finale]`, `[Coro]`…) in testa a una strofa ne diventa l'etichetta. Se il ritornello va ripetuto, va riscritto nel file ogni volta che si canta: lo scorrimento segue l'ordine del file.
+
+In `canti/` ci sono quattro esempi in latino, di pubblico dominio.
+
+## L'app di regia
+
+| Sezione | Cosa fa |
+|---|---|
+| **Canti** | Ricerca per titolo o per testo e filtro per tag. Toccando una strofa la si proietta. Con **+** si aggiunge il canto a una celebrazione. |
+| **Celebrazioni** | Crea una scaletta (nome e data), aggiungi i canti, riordinali con ↑ ↓. **Avvia** proietta il primo canto e apre la Regia. |
+| **Regia** | Anteprima di ciò che è in onda (tocca o scorri per avanzare), strofa ◀ ▶, canto precedente/successivo della scaletta, schermo *Testo / Nero / Logo*, dimensione del testo, titolo e numero di strofa sì/no, tutto maiuscolo, ricarica della pagina sul proiettore, accensione e spegnimento del proiettore (se configurati). |
+
+Quando un canto è in onda compare una barra in basso con ◀ ▶, visibile in ogni sezione. All'ultima strofa il pulsante principale della Regia diventa **Canto succ.**
+
+Scorciatoie da tastiera (utili anche con un telecomando per presentazioni USB/Bluetooth, che invia PagSu/PagGiù): `←` `→` `PagSu` `PagGiù` strofa, `N`/`P` canto, `B` o `.` nero, `L` logo, `T` testo.
+
+## Sviluppo in locale
 
 ```sh
-curl -X POST http://127.0.0.1:8787/api/song/load \
-  -H 'Content-Type: application/json' \
-  -d '{"title":"Il Signore è il mio pastore","lyrics":"Il Signore è il mio pastore,\\nnon manco di nulla.\\n\\nSu pascoli erbosi mi fa riposare,\\nad acque tranquille mi conduce."}'
+cp .env.example .env        # impostare ACCESS_CODE
+python3 server.py           # oppure: uv run server.py
 ```
 
-3. Mostra una pagina (numerazione da 1, salti consentiti):
+- Regia: <http://localhost:8787/>
+- Proiezione: <http://localhost:8787/projector> (`F` per lo schermo intero)
+
+Le richieste da `127.0.0.1` non chiedono il codice: così il browser del Pi apre la proiezione senza fare login. Per provare la schermata del codice, aprire l'app dall'IP di rete del computer.
+
+---
+
+## Installazione su Raspberry Pi
+
+### 1. Hardware e sistema
+
+- Raspberry Pi 4 o 5 (bastano 2 GB), alimentatore ufficiale, microSD da 16 GB o più.
+- Cavo HDMI verso il proiettore: sul Pi 4/5 usare la porta **HDMI0**, quella vicina all'alimentazione.
+- Con **Raspberry Pi Imager** installare *Raspberry Pi OS (64-bit)* con desktop (non la versione Lite: serve la sessione grafica per il browser). Nelle impostazioni avanzate di Imager:
+  - nome host, ad esempio `canti` (il Pi sarà raggiungibile come `canti.local`);
+  - utente e password;
+  - la rete Wi-Fi della parrocchia (se c'è; altrimenti vedi il punto 6);
+  - **SSH abilitato**.
+
+Avviare il Pi con il proiettore già collegato e acceso, poi collegarsi da un computer:
 
 ```sh
-curl -X POST http://127.0.0.1:8787/api/show/1
+ssh utente@canti.local
+sudo apt update && sudo apt full-upgrade -y
 ```
 
-4. Termina. `black` lascia lo schermo nero, `logo` mostra il segnaposto della parrocchia, `off` esegue l'hook configurato per spegnere o disabilitare l'uscita:
+Raspberry Pi OS include già Python 3 e Chromium. Le versioni recenti (Bookworm aggiornato e Trixie) usano il compositor **labwc**, sul quale si basa l'installazione automatica qui sotto.
+
+### 2. Copiare il progetto
+
+Dal computer, nella cartella del progetto:
 
 ```sh
-curl -X POST http://127.0.0.1:8787/api/song/end \
-  -H 'Content-Type: application/json' -d '{"idle":"black"}'
+rsync -av --exclude .git --exclude .venv --exclude data --exclude .env ./ utente@canti.local:~/canti-in-chiesa/
 ```
 
-Stato corrente: `GET /api/state`. Il browser di proiezione si apre su `http://127.0.0.1:8787/`; premere `F` per schermo intero (o usare `--kiosk`).
-
-## Installazione rapida sul Pi
+(In alternativa: `git clone` sul Pi.) Per aggiungere o aggiornare canti in seguito basta copiare i `.txt`:
 
 ```sh
-sudo apt update
-mkdir -p ~/canti-in-chiesa
+rsync -av canti/ utente@canti.local:~/canti-in-chiesa/canti/
 ```
 
-Copiare i file sul Pi (`scp server.py projector.html pyproject.toml uv.lock pi@IP_DEL_RASPBERRY:~/canti-in-chiesa/`; per l'avvio automatico copiare anche `deploy/`), poi installare l'ambiente e avviare per prova:
+### 3. Installazione automatica
+
+Sul Pi:
 
 ```sh
 cd ~/canti-in-chiesa
-uv sync --locked
-uv run python server.py
+sh deploy/install.sh
+sudo reboot
 ```
 
-In un terminale locale sul Pi aprire Chromium in modalità kiosk:
+Lo script:
+
+1. crea `.env` chiedendo il **codice di accesso** e il nome della parrocchia;
+2. installa e avvia il servizio `canti.service`, che riavvia il server se si blocca e lo fa partire all'accensione;
+3. aggiunge `deploy/kiosk.sh` a `~/.config/labwc/autostart`. Lo script aspetta il server e apre Chromium in modalità kiosk (tutto schermo, senza barre) sulla pagina di proiezione, e lo riapre se si chiude;
+4. abilita l'accesso automatico al desktop e disattiva lo spegnimento dello schermo per inattività.
+
+Dopo il riavvio il proiettore mostra lo schermo **Logo** con il nome della parrocchia: il sistema è pronto.
+
+### 4. Collegarsi dal telefono
+
+1. Collegare il telefono alla stessa rete Wi-Fi del Pi.
+2. Aprire `http://canti.local:8787/`. Se `.local` non funziona, come capita su alcuni Android, usare l'IP mostrato alla fine dell'installazione, ad esempio `http://192.168.1.50:8787/`. Conviene fissare quell'IP con una prenotazione DHCP sul router.
+3. Inserire il codice: il dispositivo resta autorizzato per un anno. Cambiando `ACCESS_CODE` nel `.env` e riavviando il servizio, tutti i dispositivi devono rifare l'accesso.
+4. Installare l'app:
+   - **iPhone/iPad (Safari)**: Condividi → *Aggiungi alla schermata Home*. Funziona anche senza HTTPS e l'app si apre a schermo pieno.
+   - **Android (Chrome)**: menu ⋮ → *Installa app*. Questa voce compare solo con HTTPS (punto 5). In HTTP c'è solo *Aggiungi a schermata Home*, che crea una scorciatoia che si apre nel browser: funziona comunque, ma non è un'app installata e non va offline.
+
+### 5. HTTPS (consigliato, necessario per installare la PWA su Android)
+
+I browser permettono service worker e installazione delle PWA solo su HTTPS (o su `localhost`). In una rete locale il modo più semplice è **mkcert**, che crea una piccola autorità di certificazione privata:
 
 ```sh
-chromium --kiosk --start-fullscreen --noerrdialogs --disable-infobars --no-first-run http://127.0.0.1:8787/
+# sul Pi
+sudo apt install -y mkcert libnss3-tools
+cd ~/canti-in-chiesa && mkdir -p certs
+mkcert -install        # fa fidare anche il Chromium del Pi
+mkcert -cert-file certs/cert.pem -key-file certs/key.pem canti.local localhost 127.0.0.1 $(hostname -I)
 ```
 
-Per l'avvio automatico, copiare i file in `deploy/` nelle posizioni indicate, sostituendo `pi` con il nome utente effettivo. Il servizio userà l'interprete dell'ambiente creato da uv (`.venv/bin/python`). Per esempio:
+Nel `.env`:
+
+```ini
+TLS_CERT=certs/cert.pem
+TLS_KEY=certs/key.pem
+```
+
+Poi `sudo systemctl restart canti` e `sudo reboot`. `kiosk.sh` passa da solo a `https`.
+
+Su ogni telefono va installato **una volta** il certificato radice, `rootCA.pem`, che si trova nella cartella indicata da `mkcert -CAROOT`. Copiarlo sul telefono (mail, cavo o chiavetta) e:
+
+- **Android**: Impostazioni → Sicurezza → Altre impostazioni → Crittografia e credenziali → *Installa un certificato* → *Certificato CA*;
+- **iOS**: aprire il file → Impostazioni → *Profilo scaricato* → Installa; poi Impostazioni → Generali → Info → *Attendibilità certificati* → attivare mkcert.
+
+Ora `https://canti.local:8787/` si apre senza avvisi e Chrome propone *Installa app*.
+
+> Il file `rootCA-key.pem` nella cartella CAROOT è la chiave dell'autorità: non va copiato sui telefoni né condiviso.
+
+### 6. Se in chiesa non c'è Wi-Fi: il Pi crea la sua rete
 
 ```sh
-sudo cp ~/canti-in-chiesa/deploy/canti.service /etc/systemd/system/
-mkdir -p ~/.config/autostart
-cp ~/canti-in-chiesa/deploy/canti-kiosk.desktop ~/.config/autostart/
-sudo systemctl daemon-reload
-sudo systemctl enable --now canti.service
+sudo nmcli device wifi hotspot ifname wlan0 ssid CantiChiesa password "unaPasswordLunga"
+sudo nmcli connection modify Hotspot connection.autoconnect yes connection.autoconnect-priority 100
 ```
 
-Mantieni SSH abilitato con autenticazione a chiave e disabilita login grafico locale se vuoi gestire il Pi solo da remoto. La sessione grafica kiosk deve comunque partire per pilotare il proiettore. Per il comando Chromium, alcune immagini Raspberry Pi OS usano il nome `chromium-browser`: controllare con `command -v chromium chromium-browser` e modificare il file desktop di conseguenza.
+I telefoni si collegano alla rete `CantiChiesa` e aprono `http://10.42.0.1:8787/`. Per usare HTTPS, includere `10.42.0.1` nel comando `mkcert` del punto 5. In modalità hotspot il Wi-Fi del Pi non accede a internet, ma non serve: canti, font e app sono tutti in locale.
 
-Se resta visibile la barra del desktop (non quella del browser), con Raspberry Pi OS Bookworm/labwc avvia Chromium dall'autostart di labwc. Aggiungi questa riga a `~/.config/labwc/autostart` e rimuovi `canti-kiosk.desktop` da `~/.config/autostart` per evitare due istanze:
+### 7. Il proiettore
+
+- **Risoluzione**: il Pi la sceglie in base al proiettore. Per forzarla: menu Preferenze → *Screen Configuration*, oppure `wlr-randr` (ad esempio `wlr-randr --output HDMI-A-1 --mode 1920x1080`). Il testo si adatta da solo a qualsiasi risoluzione.
+- **Bordi tagliati**: se il proiettore taglia i bordi, usare la sua funzione di overscan, oppure ridurre la dimensione del testo dall'app (A−).
+- **Nero tra un canto e l'altro**: lo schermo *Nero* lascia il segnale HDMI attivo. È la scelta più affidabile, perché il proiettore non perde la sorgente.
+- **Accendere e spegnere il proiettore dall'app (HDMI-CEC)**: se il proiettore supporta CEC, installare `sudo apt install v4l-utils`, verificare con `cec-ctl -d /dev/cec0 --playback -S` e provare `deploy/display-cec.sh off` / `on`. Se funziona, nel `.env`:
+
+  ```ini
+  DISPLAY_ON_COMMAND=/home/utente/canti-in-chiesa/deploy/display-cec.sh on
+  DISPLAY_OFF_COMMAND=/home/utente/canti-in-chiesa/deploy/display-cec.sh off
+  ```
+
+  In Regia compaiono i pulsanti *Accendi/Spegni*. Molti videoproiettori non supportano CEC: in quel caso restano schermo Nero e telecomando del proiettore.
+
+### 8. Manutenzione
 
 ```sh
-chromium --kiosk --start-fullscreen --noerrdialogs --disable-infobars --no-first-run http://127.0.0.1:8787/ &
+sudo systemctl status canti        # stato del server
+journalctl -u canti -f             # log in tempo reale
+sudo systemctl restart canti       # dopo aver cambiato il .env
 ```
 
-L'autostart labwc è il metodo mostrato nella [guida Raspberry Pi alla modalità kiosk](https://www.raspberrypi.com/tutorials/how-to-use-a-raspberry-pi-in-kiosk-mode/). Se invece resta la barra di Chromium, verifica che il processo parta davvero con `--kiosk` (non solo `--start-fullscreen`).
+- **La pagina di proiezione è bloccata o vecchia**: Regia → *Ricarica* (pagina di proiezione).
+- **Codice dimenticato**: è in `~/canti-in-chiesa/.env`.
+- **Backup delle scalette**: copiare `data/celebrazioni.json`.
+- **Aggiornare l'app**: ricopiare i file (punto 2) e `sudo systemctl restart canti`. Le app installate si aggiornano alla successiva apertura.
+- **Compare la barra del desktop sopra la proiezione**: verificare che Chromium parta da `kiosk.sh` (opzione `--kiosk`) e non da un'altra voce di autostart. Su vecchie installazioni Bookworm con **Wayfire** al posto di labwc, aggiungere in `~/.config/wayfire.ini`:
 
-## HDMI: cosa si può controllare
+  ```ini
+  [autostart]
+  canti = /home/utente/canti-in-chiesa/deploy/kiosk.sh
+  ```
 
-Il server può eseguire gli hook `DISPLAY_ON_COMMAND` e `DISPLAY_OFF_COMMAND` quando la canzone inizia e quando termina con `idle: "off"`. Gli hook sono comandi locali amministrati sul Pi, non valori inviati dall'API. Lasciarli vuoti significa che l'API mostra/nasconde le slide ma non cambia lo stato elettrico HDMI.
+## API
 
-Con Raspberry Pi OS moderno (driver KMS/DRM), la documentazione Raspberry Pi indica `wlr-randr` per l'uscita HDMI: per esempio `wlr-randr --output HDMI-A-1 --off` e poi `--on`. Il nome può cambiare (`HDMI-A-2` sulla seconda porta) e il comando va eseguito nella sessione Wayland; il servizio systemd di esempio gira invece fuori dalla sessione grafica, quindi un hook `wlr-randr` richiede un wrapper che raggiunga quella sessione. Il vecchio `tvservice` e `vcgencmd display_power` non sono affidabili con KMS/DRM. Le opzioni pratiche sono:
+Tutte le chiamate (tranne `/api/login` e `/api/health`) richiedono il cookie ottenuto con il codice, oppure l'header `Authorization: Bearer <token>`. Il token è lo SHA-256 di `canti-in-chiesa:<codice>`.
 
-- **Schermo nero**: affidabile, uscita HDMI sempre attiva. È l'impostazione consigliata.
-- **CEC**: se il proiettore supporta HDMI-CEC e il Pi vede il dispositivo CEC, inviare standby/accensione può spegnere/riaccendere il proiettore. Verificare con `cec-ctl -l` e `cec-ctl -d /dev/cec0 --playback`; supporto e sintassi dipendono dal proiettore e dal driver. Gli hook possono richiamare uno script verificato localmente.
-- **Disabilitare il connettore**: possibile con `wlr-randr`, ma dipende dalla sessione grafica e dal nome output. Può interrompere il rendering/browser e va provato sull'hardware effettivo. `DISPLAY_OFF_COMMAND`/`DISPLAY_ON_COMMAND` permettono di agganciare script testati.
+| Metodo | Percorso | Descrizione |
+|---|---|---|
+| POST | `/api/login` `{code}` | Imposta il cookie di accesso |
+| GET | `/api/songs` | Elenco dei canti (titolo, tag, prima riga) |
+| GET | `/api/songs/<id>` | Canto con le strofe |
+| GET/POST | `/api/celebrations` | Elenco / creazione `{name, date, songs: [id…]}` |
+| GET/PUT/DELETE | `/api/celebrations/<id>` | Lettura / modifica / eliminazione |
+| GET | `/api/state?since=<versione>` | Stato del proiettore (long-poll: risponde al primo cambiamento) |
+| POST | `/api/control` | Comandi, vedi sotto |
 
-Per una celebrazione, consigliamo di lasciare HDMI connesso e mostrare nero tra i canti; il proiettore può andare in standby da solo quando non rileva segnale, oppure si può comandare via CEC se compatibile. L'accensione HDMI al momento della canzone dipende dal modello del proiettore e dalla sessione grafica, quindi va verificata sull'hardware effettivo; il servizio e gli hook mantengono questa parte configurabile.
+Comandi `POST /api/control`:
+
+```jsonc
+{"action": "project", "song": "adeste-fideles", "stanza": 0, "celebration": "<id>", "position": 0}
+{"action": "next"} / {"action": "prev"}                 // strofa
+{"action": "stanza", "index": 3}
+{"action": "nextSong"} / {"action": "prevSong"}         // nella scaletta attiva
+{"action": "celebration", "id": "<id>|null"}
+{"action": "screen", "value": "lyrics|black|logo"}
+{"action": "settings", "settings": {"scale": 1.1, "showTitle": true, "showCounter": true, "uppercase": false}}
+{"action": "display", "on": true}                        // esegue DISPLAY_ON/OFF_COMMAND
+{"action": "reload"} / {"action": "stop"}
+```

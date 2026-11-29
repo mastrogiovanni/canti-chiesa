@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Proiezione — Canti in Chiesa</title>
+  <style>
+    @font-face {
+      font-family: 'Literata Variable';
+      font-weight: 200 900;
+      src: url(/fonts/literata-latin.woff2) format('woff2-variations');
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; background: #000; color: #fff; overflow: hidden; cursor: none; }
+    body { font-family: 'Literata Variable', Georgia, 'Times New Roman', serif; }
+    .layer {
+      position: fixed; inset: 0; display: grid; place-items: center; padding: 9vh 5vw;
+      opacity: 0; transition: opacity 280ms ease;
+    }
+    .layer.on { opacity: 1; }
+    #lyrics { text-align: center; font-weight: 500; line-height: 1.32; letter-spacing: .01em; text-wrap: balance; text-shadow: 0 2px 20px #000; }
+    #lyrics span { display: block; }
+    #lyrics.upper { text-transform: uppercase; letter-spacing: .03em; }
+    #lyrics .label { font-style: italic; font-size: .55em; opacity: .6; margin-bottom: .3em; }
+    #title {
+      position: fixed; top: 3.2vh; left: 0; width: 100%; text-align: center;
+      font: 600 clamp(14px, 1.5vw, 26px)/1.3 system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; opacity: .5;
+    }
+    #counter { position: fixed; right: 2.5vw; bottom: 2.5vh; font: 15px system-ui, sans-serif; opacity: .35; }
+    #logo { text-align: center; }
+    #logo .mark { font-size: 5vw; color: #cf9f4e; text-shadow: 0 0 60px #cf9f4e88; }
+    #logo .name { margin-top: 2vh; font-size: clamp(20px, 2.2vw, 40px); letter-spacing: .2em; text-transform: uppercase; opacity: .85; }
+    #status { position: fixed; left: 1vw; bottom: 1vh; font: 13px system-ui, sans-serif; color: #e0402d; opacity: .8; }
+  </style>
+</head>
+<body>
+  <div id="logo-layer" class="layer"><div id="logo"><div class="mark">✦</div><div class="name" id="parish"></div></div></div>
+  <div id="lyrics-layer" class="layer">
+    <div id="title"></div>
+    <div id="lyrics"></div>
+    <div id="counter"></div>
+  </div>
+  <div id="status"></div>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const lyricsLayer = $('#lyrics-layer'), logoLayer = $('#logo-layer');
+    const lyrics = $('#lyrics'), title = $('#title'), counter = $('#counter'), status = $('#status');
+    let last = null, reloadToken = null;
+
+    // Cerca la dimensione più grande con cui la strofa sta nel riquadro.
+    function largest(maxW, maxH) {
+      const fits = (px) => {
+        lyrics.style.fontSize = px + 'px';
+        return lyrics.scrollWidth <= maxW && lyrics.scrollHeight <= maxH;
+      };
+      let lo = 14, hi = Math.min(window.innerHeight * 0.15, 200);
+      if (fits(hi)) return hi;
+      while (hi - lo > 0.5) {
+        const mid = (lo + hi) / 2;
+        if (fits(mid)) lo = mid; else hi = mid;
+      }
+      return lo;
+    }
+
+    // Ogni riga del file resta su una riga sola; va a capo solo se altrimenti
+    // il carattere diventerebbe troppo piccolo per essere letto in fondo alla chiesa.
+    function fit(scale) {
+      const W = window.innerWidth, H = window.innerHeight;
+      lyrics.style.width = '';
+      lyrics.style.whiteSpace = 'nowrap';
+      let size = largest(W * 0.9, H * 0.76);
+      if (size < H * 0.065) {
+        lyrics.style.whiteSpace = 'normal';
+        lyrics.style.width = W * 0.9 + 'px';
+        size = largest(W * 0.9 + 1, H * 0.76);
+      }
+      // La scala scelta in regia riduce o ingrandisce, ma senza uscire dallo schermo.
+      const wanted = size * scale;
+      const limit = scale > 1 ? largest(W * 0.97, H * 0.88) : wanted;
+      lyrics.style.fontSize = Math.max(14, Math.min(wanted, limit)) + 'px';
+    }
+
+    function render(s) {
+      if (reloadToken !== null && s.reload !== reloadToken) return location.reload();
+      reloadToken = s.reload;
+      $('#parish').textContent = s.parish;
+      const st = s.current;
+      const key = JSON.stringify([s.screen, s.song?.id, s.stanza, s.settings]);
+      if (key === last) return;
+      last = key;
+
+      const showLyrics = s.screen === 'lyrics' && st;
+      logoLayer.classList.toggle('on', s.screen === 'logo');
+      if (!showLyrics) { lyricsLayer.classList.remove('on'); return; }
+
+      const paint = () => {
+        title.textContent = s.settings.showTitle ? s.song.title : '';
+        counter.textContent = s.settings.showCounter ? `${s.stanza + 1} / ${s.song.stanzas.length}` : '';
+        lyrics.classList.toggle('upper', s.settings.uppercase);
+        lyrics.replaceChildren();
+        if (st.label) {
+          const l = document.createElement('span');
+          l.className = 'label';
+          l.textContent = st.label;
+          lyrics.append(l);
+        }
+        for (const line of st.lines) {
+          const span = document.createElement('span');
+          span.textContent = line;
+          lyrics.append(span);
+        }
+        fit(s.settings.scale || 1);
+        lyricsLayer.classList.add('on');
+      };
+      // Dissolvenza breve tra una strofa e l'altra.
+      if (lyricsLayer.classList.contains('on')) {
+        lyricsLayer.classList.remove('on');
+        setTimeout(paint, 160);
+      } else paint();
+    }
+
+    let current = null;
+    async function loop() {
+      let since = 0;
+      for (;;) {
+        try {
+          const res = await fetch('/api/state' + (since ? `?since=${since}` : ''), { cache: 'no-store' });
+          if (!res.ok) throw new Error(res.status === 401 ? 'Accesso negato: aprire da 127.0.0.1' : 'HTTP ' + res.status);
+          current = await res.json();
+          since = current.version;
+          status.textContent = '';
+          render(current);
+        } catch (e) {
+          status.textContent = 'Server non disponibile';
+          since = 0;
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+      }
+    }
+    window.addEventListener('resize', () => { last = null; if (current) render(current); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key.toLowerCase() === 'f') document.documentElement.requestFullscreen?.();
+    });
+    document.fonts?.ready.then(() => { last = null; if (current) render(current); });
+    loop();
+  </script>
+</body>
+</html>

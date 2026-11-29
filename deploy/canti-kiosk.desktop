@@ -1,5 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Canti in Chiesa kiosk
-Exec=chromium --kiosk --start-fullscreen --noerrdialogs --disable-infobars --no-first-run http://127.0.0.1:8787/
-X-GNOME-Autostart-enabled=true
