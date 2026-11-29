@@ -34,7 +34,7 @@ vocati pastores approperant.
 
 Le righe iniziali `# chiave: valore` sono facoltative: `titolo` (se diverso dal nome del file), `autore` e `tag` (servono da filtri nell'elenco). Una riga `[Rit.]` (o `[Finale]`, `[Coro]`…) in testa a una strofa ne diventa l'etichetta. Se il ritornello va ripetuto, va riscritto nel file ogni volta che si canta: lo scorrimento segue l'ordine del file.
 
-In `canti/` ci sono quattro esempi in latino, di pubblico dominio.
+In `canti/` c'è il repertorio della parrocchia (circa 170 canti). Il progetto è a uso interno e il repository è privato: alcuni testi sono protetti da diritto d'autore e non vanno pubblicati.
 
 ## L'app di regia
 
