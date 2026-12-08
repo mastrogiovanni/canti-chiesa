@@ -268,7 +268,9 @@ class Projector:
         self.stanza = 0
         self.celebration: str | None = None
         self.position = -1
-        self.reload = 0
+        # Diverso a ogni avvio: dopo un riavvio la pagina di proiezione si ricarica
+        # da sola e prende eventuali file aggiornati.
+        self.reload = int(time.time())
         self.settings = {"scale": 1.0, "showTitle": True, "showCounter": True, "uppercase": False}
 
     def snapshot(self) -> dict:
@@ -378,6 +380,89 @@ class Projector:
 projector = Projector()
 
 
+# ------------------------------------------------------------------ aggiornamenti da git
+
+class Updater:
+    """Scarica gli aggiornamenti dal repository git (canti nuovi, correzioni all'app).
+
+    Solo fast-forward: le modifiche fatte a mano sul Pi non vengono mai sovrascritte.
+    Se cambia il codice Python il server si chiude e systemd (Restart=always) lo riavvia.
+    """
+
+    GIT_ENV = {
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15",
+        "LC_ALL": "C",
+    }
+
+    def __init__(self, repo: Path) -> None:
+        self.repo = repo
+        self.lock = threading.Lock()
+
+    def _git(self, *args: str, timeout: float = 20) -> str:
+        try:
+            res = subprocess.run(
+                ["git", *args], cwd=self.repo, capture_output=True, text=True,
+                timeout=timeout, env={**os.environ, **self.GIT_ENV},
+            )
+        except FileNotFoundError:
+            raise ValueError("git non è installato sul Raspberry") from None
+        except subprocess.TimeoutExpired:
+            raise ValueError("git non risponde: controllare la connessione a internet") from None
+        if res.returncode != 0:
+            msg = (res.stderr or res.stdout).strip().splitlines()
+            raise ValueError("git: " + (msg[-1] if msg else f"errore {res.returncode}"))
+        return res.stdout.strip()
+
+    def version(self) -> dict:
+        if not (self.repo / ".git").exists():
+            return {"git": False}
+        try:
+            commit, date, subject = self._git("log", "-1", "--format=%h%x00%cs%x00%s").split("\0")
+        except ValueError:
+            return {"git": False}
+        return {"git": True, "commit": commit, "date": date, "subject": subject}
+
+    def _pending(self) -> list[dict]:
+        out = self._git("log", "--format=%h%x00%cs%x00%s", "HEAD..@{u}")
+        return [dict(zip(("commit", "date", "subject"), line.split("\0"))) for line in out.splitlines()]
+
+    def check(self) -> dict:
+        with self.lock:
+            self._git("rev-parse", "--abbrev-ref", "@{u}")  # errore chiaro se manca il ramo remoto
+            try:
+                self._git("fetch", "--quiet", timeout=60)
+            except ValueError as exc:
+                raise ValueError(f"Impossibile contattare il repository ({exc})") from None
+            return {**self.version(), "pending": self._pending()}
+
+    def apply(self) -> dict:
+        with self.lock:
+            self._git("fetch", "--quiet", timeout=60)
+            pending = self._pending()
+            if not pending:
+                return {**self.version(), "updated": False, "restart": False}
+            old = self._git("rev-parse", "HEAD")
+            self._git("merge", "--ff-only", "--quiet", "@{u}", timeout=60)
+            changed = self._git("diff", "--name-only", old, "HEAD").splitlines()
+        # Canti e file web sono letti dal disco a ogni richiesta: basta ricaricarli.
+        restart = any(p.endswith(".py") for p in changed)
+        songs = sum(1 for p in changed if p.endswith(".txt") and (self.repo / p).resolve().parent == SONGS_DIR)
+        with projector.cond:
+            projector.reload += 1  # la pagina di proiezione si ricarica con i file nuovi
+            projector._changed()
+        if restart:
+            print("Aggiornamento con codice nuovo: riavvio del server", flush=True)
+            threading.Timer(1.0, os._exit, (0,)).start()
+        return {
+            **self.version(), "updated": True, "restart": restart, "applied": pending, "songs": songs,
+            "deploy": any(p.startswith("deploy/") for p in changed),
+        }
+
+
+updater = Updater(ROOT)
+
+
 # ------------------------------------------------------------------ HTTP
 
 failed_logins: dict[str, list[float]] = {}
@@ -474,6 +559,8 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(url.query)
         if path == "/api/me":
             return self._json(200, {"ok": True, "parish": PARISH_NAME})
+        if path == "/api/version":
+            return self._json(200, updater.version())
         if path == "/api/songs":
             songs = [
                 {"id": s["id"], "title": s["title"], "author": s["author"], "tags": s["tags"],
@@ -537,6 +624,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(401, {"error": "Codice di accesso richiesto"})
             if path == "/api/control" and method == "POST":
                 return self._json(200, projector.control(data))
+            if path == "/api/update/check" and method == "POST":
+                return self._json(200, updater.check())
+            if path == "/api/update/apply" and method == "POST":
+                return self._json(200, updater.apply())
             if path == "/api/celebrations" and method == "POST":
                 return self._json(201, celebrations.create(data))
             if path.startswith("/api/celebrations/"):

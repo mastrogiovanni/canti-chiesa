@@ -42,7 +42,7 @@ In `canti/` c'è il repertorio della parrocchia (circa 170 canti). Il progetto �
 |---|---|
 | **Canti** | Ricerca per titolo o per testo e filtro per tag. Toccando una strofa la si proietta. Con **+** si aggiunge il canto a una celebrazione. |
 | **Celebrazioni** | Crea una scaletta (nome e data), aggiungi i canti, riordinali con ↑ ↓. **Avvia** proietta il primo canto e apre la Regia. |
-| **Regia** | Anteprima di ciò che è in onda (tocca o scorri per avanzare), strofa ◀ ▶, canto precedente/successivo della scaletta, schermo *Testo / Nero / Logo*, dimensione del testo, titolo e numero di strofa sì/no, tutto maiuscolo, ricarica della pagina sul proiettore, accensione e spegnimento del proiettore (se configurati). |
+| **Regia** | Anteprima di ciò che è in onda (tocca o scorri per avanzare), strofa ◀ ▶, canto precedente/successivo della scaletta, schermo *Testo / Nero / Logo*, dimensione del testo, titolo e numero di strofa sì/no, tutto maiuscolo, ricarica della pagina sul proiettore, accensione e spegnimento del proiettore (se configurati), aggiornamento di canti e app da GitHub. |
 
 Quando un canto è in onda compare una barra in basso con ◀ ▶, visibile in ogni sezione. All'ultima strofa il pulsante principale della Regia diventa **Canto succ.**
 
@@ -51,9 +51,11 @@ Scorciatoie da tastiera (utili anche con un telecomando per presentazioni USB/Bl
 ## Sviluppo in locale
 
 ```sh
-cp .env.example .env        # impostare ACCESS_CODE
+cp .env.example .env        # impostare ACCESS_CODE e CANTI_PORT=8787
 python3 server.py           # oppure: uv run server.py
 ```
+
+Sul Pi il server ascolta sulla porta 80; sul proprio computer conviene una porta alta come 8787, che non richiede permessi di root.
 
 - Regia: <http://localhost:8787/>
 - Proiezione: <http://localhost:8787/projector> (`F` per lo schermo intero)
@@ -91,7 +93,15 @@ Dal computer, nella cartella del progetto:
 rsync -av --exclude .git --exclude .venv --exclude data --exclude .env ./ utente@canti.local:~/canti-in-chiesa/
 ```
 
-(In alternativa: `git clone` sul Pi.) Per aggiungere o aggiornare canti in seguito basta copiare i `.txt`:
+In alternativa, ed è il modo consigliato, clonare il repository sul Pi: così i canti nuovi e le correzioni si installano dall'app (punto 9, *Aggiornamenti*).
+
+```sh
+git clone git@github.com:mastrogiovanni/canti-chiesa.git ~/canti-in-chiesa
+```
+
+Se il repository è privato, creare sul Pi una chiave (`ssh-keygen -t ed25519`) e aggiungerla come *Deploy key* in sola lettura nelle impostazioni del repository su GitHub.
+
+Senza git, i canti si aggiornano ricopiando i `.txt`:
 
 ```sh
 rsync -av canti/ utente@canti.local:~/canti-in-chiesa/canti/
@@ -110,7 +120,7 @@ sudo reboot
 Lo script:
 
 1. crea `.env` chiedendo il **codice di accesso** e il nome della parrocchia;
-2. installa e avvia il servizio `canti.service`, che riavvia il server se si blocca e lo fa partire all'accensione;
+2. installa e avvia il servizio `canti.service`, che riavvia il server se si blocca e lo fa partire all'accensione. Il servizio ha solo il permesso di aprire la porta 80 (`CAP_NET_BIND_SERVICE`), non gira come root;
 3. aggiunge `deploy/kiosk.sh` a `~/.config/labwc/autostart`. Lo script aspetta il server e apre Chromium in modalità kiosk (tutto schermo, senza barre) sulla pagina di proiezione, e lo riapre se si chiude;
 4. abilita l'accesso automatico al desktop e disattiva lo spegnimento dello schermo per inattività.
 
@@ -119,7 +129,7 @@ Dopo il riavvio il proiettore mostra lo schermo **Logo** con il nome della parro
 ### 4. Collegarsi dal telefono
 
 1. Collegare il telefono alla stessa rete Wi-Fi del Pi.
-2. Aprire `http://canti.local:8787/`. Se `.local` non funziona, come capita su alcuni Android, usare l'IP mostrato alla fine dell'installazione, ad esempio `http://192.168.1.50:8787/`. Conviene fissare quell'IP con una prenotazione DHCP sul router.
+2. Aprire `http://canti.local/`. Se `.local` non funziona, come capita su alcuni Android, usare l'IP mostrato alla fine dell'installazione, ad esempio `http://192.168.1.50/`. Conviene fissare quell'IP con una prenotazione DHCP sul router.
 3. Inserire il codice: il dispositivo resta autorizzato per un anno. Cambiando `ACCESS_CODE` nel `.env` e riavviando il servizio, tutti i dispositivi devono rifare l'accesso.
 4. Installare l'app:
    - **iPhone/iPad (Safari)**: Condividi → *Aggiungi alla schermata Home*. Funziona anche senza HTTPS e l'app si apre a schermo pieno.
@@ -140,6 +150,7 @@ mkcert -cert-file certs/cert.pem -key-file certs/key.pem canti.local localhost 1
 Nel `.env`:
 
 ```ini
+CANTI_PORT=443
 TLS_CERT=certs/cert.pem
 TLS_KEY=certs/key.pem
 ```
@@ -151,7 +162,7 @@ Su ogni telefono va installato **una volta** il certificato radice, `rootCA.pem`
 - **Android**: Impostazioni → Sicurezza → Altre impostazioni → Crittografia e credenziali → *Installa un certificato* → *Certificato CA*;
 - **iOS**: aprire il file → Impostazioni → *Profilo scaricato* → Installa; poi Impostazioni → Generali → Info → *Attendibilità certificati* → attivare mkcert.
 
-Ora `https://canti.local:8787/` si apre senza avvisi e Chrome propone *Installa app*.
+Ora `https://canti.local/` si apre senza avvisi e Chrome propone *Installa app*.
 
 > Il file `rootCA-key.pem` nella cartella CAROOT è la chiave dell'autorità: non va copiato sui telefoni né condiviso.
 
@@ -162,7 +173,7 @@ sudo nmcli device wifi hotspot ifname wlan0 ssid CantiChiesa password "unaPasswo
 sudo nmcli connection modify Hotspot connection.autoconnect yes connection.autoconnect-priority 100
 ```
 
-I telefoni si collegano alla rete `CantiChiesa` e aprono `http://10.42.0.1:8787/`. Per usare HTTPS, includere `10.42.0.1` nel comando `mkcert` del punto 5. In modalità hotspot il Wi-Fi del Pi non accede a internet, ma non serve: canti, font e app sono tutti in locale.
+I telefoni si collegano alla rete `CantiChiesa` e aprono `http://10.42.0.1/`. Per usare HTTPS, includere `10.42.0.1` nel comando `mkcert` del punto 5. In modalità hotspot il Wi-Fi del Pi non accede a internet, ma non serve: canti, font e app sono tutti in locale.
 
 ### 7. Il proiettore
 
@@ -215,7 +226,8 @@ kiosk stop                         # torna al desktop del Pi (punto 8)
 - **La pagina di proiezione è bloccata o vecchia**: Regia → *Ricarica* (pagina di proiezione).
 - **Codice dimenticato**: è in `~/canti-in-chiesa/.env`.
 - **Backup delle scalette**: copiare `data/celebrazioni.json`.
-- **Aggiornare l'app**: ricopiare i file (punto 2) e `sudo systemctl restart canti`. Le app installate si aggiornano alla successiva apertura.
+- **Aggiornare canti e app da GitHub**: in Regia → Proiettore → *Aggiornamenti*. L'app scarica l'elenco delle novità e, con *Installa*, esegue `git pull` sul Pi. I canti nuovi compaiono subito. Se cambia il programma (`server.py`) il server si riavvia da solo in pochi secondi e la proiezione torna allo schermo Logo: meglio non farlo durante una celebrazione. Serve una connessione a internet, quindi non funziona in modalità hotspot (punto 6). Le modifiche fatte a mano sul Pi non vengono mai sovrascritte: se sono in conflitto, l'aggiornamento si ferma con un messaggio. Se cambiano i file in `deploy/`, rieseguire `sh deploy/install.sh`.
+- **Aggiornare a mano**: `cd ~/canti-in-chiesa && git pull && sudo systemctl restart canti`. Senza git, ricopiare i file (punto 2) e riavviare il servizio. Le app installate si aggiornano alla successiva apertura.
 - **Compare la barra del desktop sopra la proiezione**: verificare che Chromium parta da `kiosk.sh` (opzione `--kiosk`) e non da un'altra voce di autostart. Su vecchie installazioni Bookworm con **Wayfire** al posto di labwc, aggiungere in `~/.config/wayfire.ini`:
 
   ```ini
@@ -236,6 +248,9 @@ Tutte le chiamate (tranne `/api/login` e `/api/health`) richiedono il cookie ott
 | GET/PUT/DELETE | `/api/celebrations/<id>` | Lettura / modifica / eliminazione |
 | GET | `/api/state?since=<versione>` | Stato del proiettore (long-poll: risponde al primo cambiamento) |
 | POST | `/api/control` | Comandi, vedi sotto |
+| GET | `/api/version` | Versione installata (commit git) |
+| POST | `/api/update/check` | `git fetch` ed elenco degli aggiornamenti disponibili |
+| POST | `/api/update/apply` | `git merge --ff-only`; riavvia il server se cambia codice Python |
 
 Comandi `POST /api/control`:
 

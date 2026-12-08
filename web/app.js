@@ -647,6 +647,8 @@ async function renderRegia(fromState = false) {
         )) : null,
       h('div', { class: 'setting' }, h('span', {}, 'Pagina di proiezione'),
         h('button', { class: 'btn', onclick: () => control({ action: 'reload' }).then(() => toast('Proiettore ricaricato')) }, 'Ricarica')),
+      h('div', { class: 'setting' }, h('span', {}, 'Canti e app'),
+        h('button', { class: 'btn', onclick: updateSheet }, 'Aggiornamenti')),
     ),
     h('div', { class: 'row', style: 'margin-top:16px' },
       song ? h('button', { class: 'btn', onclick: () => control({ action: 'stop' }) }, icon('stop', 18), 'Termina canto') : null,
@@ -658,6 +660,69 @@ async function renderRegia(fromState = false) {
 
   if (fromState) window.scrollTo(0, keepScroll);
   document.querySelector('#strip .active')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+
+// ----------------------------------------------------------------- aggiornamenti (git pull sul Pi)
+
+const commitLine = (c) => h('li', { class: 'item' }, h('div', { class: 'main' },
+  h('div', { class: 'title' }, c.subject), h('div', { class: 'sub' }, `${fmtDate(c.date)} · ${c.commit}`)));
+
+async function waitForServer() {
+  // Il server si chiude e systemd lo riavvia: attendere che torni a rispondere.
+  await new Promise((r) => setTimeout(r, 2500));
+  for (let i = 0; i < 60; i++) {
+    try {
+      // URL sempre diverso: il service worker non può rispondere con una copia in cache.
+      const res = await fetch(`/api/health?t=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) return true;
+    } catch { /* non ancora pronto */ }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
+
+async function updateSheet() {
+  const body = h('div', { class: 'stanzas' });
+  const status = (...msg) => body.replaceChildren(h('p', { class: 'muted' }, ...msg));
+  sheet('Aggiornamenti', body);
+
+  const install = async (pending) => {
+    const msg = `Installare ${pending.length} aggiornament${pending.length === 1 ? 'o' : 'i'}?\n\n`
+      + 'Se cambia il programma, il server si riavvia per qualche secondo e la proiezione torna al logo.';
+    if (!confirm(msg)) return;
+    status('Installazione in corso…');
+    try {
+      const r = await api('/api/update/apply', { method: 'POST' });
+      if (!r.updated) return status('Nessun aggiornamento da installare.');
+      if (r.deploy) toast('Cambiati anche i file di installazione: rieseguire deploy/install.sh sul Pi');
+      if (r.restart) {
+        status('Aggiornato. Riavvio del server…');
+        if (!await waitForServer()) return status('Il server non risponde ancora: riprovare tra poco.');
+      }
+      // Svuota la cache del service worker, altrimenti la prima apertura mostra l'app vecchia.
+      if ('caches' in window) await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
+      location.reload();
+    } catch (e) {
+      if (e instanceof AuthError) return handleError(e);
+      status(e.message);
+    }
+  };
+
+  status('Ricerca aggiornamenti…');
+  try {
+    const r = await api('/api/update/check', { method: 'POST' });
+    const current = h('p', { class: 'muted small' }, `Versione installata: ${r.commit} del ${fmtDate(r.date)}`);
+    if (!r.pending.length) return body.replaceChildren(h('p', {}, 'Tutto aggiornato.'), current);
+    body.replaceChildren(
+      h('p', {}, `${r.pending.length} aggiornament${r.pending.length === 1 ? 'o disponibile' : 'i disponibili'}:`),
+      h('ul', { class: 'list scroll' }, r.pending.map(commitLine)),
+      current,
+      h('button', { class: 'btn gold big', onclick: () => install(r.pending) }, 'Installa'),
+    );
+  } catch (e) {
+    if (e instanceof AuthError) return handleError(e);
+    status(e.message);
+  }
 }
 
 function swipe(el, onLeft, onRight) {

@@ -33,7 +33,8 @@ sudo ln -sf "$DIR/deploy/kiosk-ctl.sh" /usr/local/bin/kiosk
 echo "==> Servizio systemd"
 sed -e "s|__USER__|$USER_NAME|g" -e "s|__DIR__|$DIR|g" deploy/canti.service | sudo tee /etc/systemd/system/canti.service >/dev/null
 sudo systemctl daemon-reload
-sudo systemctl enable --now canti.service
+sudo systemctl enable canti.service
+sudo systemctl restart canti.service
 
 echo "==> Avvio automatico del browser a tutto schermo (labwc)"
 mkdir -p "$HOME/.config/labwc"
@@ -46,7 +47,11 @@ sudo raspi-config nonint do_boot_behaviour B4 || true
 sudo raspi-config nonint do_blanking 1 || true
 
 IP=$(hostname -I | awk '{print $1}')
-PORT=$(grep -E '^CANTI_PORT=' .env | cut -d= -f2)
+PORT=$(grep -E '^CANTI_PORT=' .env | cut -d= -f2); PORT=${PORT:-80}
+CERT=$(grep -E '^TLS_CERT=' .env | cut -d= -f2)
+SCHEME=http; [ -n "$CERT" ] && SCHEME=https
+SUFFIX=":$PORT"
+{ [ "$SCHEME:$PORT" = "http:80" ] || [ "$SCHEME:$PORT" = "https:443" ]; } && SUFFIX=""
 echo
 echo "Fatto. Riavviare con: sudo reboot"
-echo "Poi dal telefono aprire: http://$IP:${PORT:-8787}/  (oppure http://$(hostname).local:${PORT:-8787}/)"
+echo "Poi dal telefono aprire: $SCHEME://$IP$SUFFIX/  (oppure $SCHEME://$(hostname).local$SUFFIX/)"
