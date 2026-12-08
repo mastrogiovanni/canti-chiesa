@@ -8,7 +8,7 @@ cd "$DIR"
 
 echo "==> Cartella: $DIR  utente: $USER_NAME"
 mkdir -p canti data
-chmod +x deploy/kiosk.sh deploy/display-cec.sh
+chmod +x deploy/kiosk.sh deploy/kiosk-ctl.sh deploy/display-cec.sh
 
 if [ ! -f .env ]; then
   cp .env.example .env
@@ -20,6 +20,15 @@ if [ ! -f .env ]; then
   sed -i "s|^PARISH_NAME=.*|PARISH_NAME=$PARISH|" .env
   chmod 600 .env
 fi
+
+if ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+  echo "==> Installazione di Chromium"
+  sudo apt-get update
+  sudo apt-get install -y chromium
+fi
+
+echo "==> Comando kiosk (stop|start|status) per tornare al desktop del Pi"
+sudo ln -sf "$DIR/deploy/kiosk-ctl.sh" /usr/local/bin/kiosk
 
 echo "==> Servizio systemd"
 sed -e "s|__USER__|$USER_NAME|g" -e "s|__DIR__|$DIR|g" deploy/canti.service | sudo tee /etc/systemd/system/canti.service >/dev/null

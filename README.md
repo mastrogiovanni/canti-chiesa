@@ -81,7 +81,7 @@ ssh utente@canti.local
 sudo apt update && sudo apt full-upgrade -y
 ```
 
-Raspberry Pi OS include già Python 3 e Chromium. Le versioni recenti (Bookworm aggiornato e Trixie) usano il compositor **labwc**, sul quale si basa l'installazione automatica qui sotto.
+Raspberry Pi OS include già Python 3; se Chromium non è presente, lo installa lo script del punto 3. Le versioni recenti (Bookworm aggiornato e Trixie) usano il compositor **labwc**, sul quale si basa l'installazione automatica qui sotto.
 
 ### 2. Copiare il progetto
 
@@ -178,12 +178,38 @@ I telefoni si collegano alla rete `CantiChiesa` e aprono `http://10.42.0.1:8787/
 
   In Regia compaiono i pulsanti *Accendi/Spegni*. Molti videoproiettori non supportano CEC: in quel caso restano schermo Nero e telecomando del proiettore.
 
-### 8. Manutenzione
+### 8. Uscire dalla proiezione e tornare al desktop
+
+In modalità kiosk Chromium occupa tutto lo schermo e, se lo si chiude, si riapre da solo dopo due secondi. Per usare il Raspberry come un normale computer (cambiare la risoluzione, collegarsi a un'altra rete Wi-Fi, aggiornare il sistema) c'è il comando `kiosk`:
+
+```sh
+kiosk stop      # chiude la proiezione: compare il desktop del Raspberry
+kiosk start     # riapre la proiezione a tutto schermo
+kiosk status    # dice se la proiezione è attiva
+```
+
+Si può lanciare in due modi:
+
+- **Dal Pi, con tastiera collegata**: `Ctrl+Alt+T` apre un terminale sopra la proiezione; scrivere `kiosk stop` e premere Invio.
+- **Da un altro computer**, via SSH: `ssh utente@canti.local kiosk stop` (e poi `kiosk start` allo stesso modo).
+
+Cosa tenere presente:
+
+- `kiosk stop` chiude solo il browser: il server resta acceso e i telefoni restano collegati. Possono continuare a preparare le scalette, ma sul proiettore non compare nulla finché non si dà `kiosk start`.
+- Al riavvio successivo del Pi la proiezione riparte comunque da sola, anche se era stata fermata.
+- Il comando è installato da `deploy/install.sh` come collegamento `/usr/local/bin/kiosk` → `deploy/kiosk-ctl.sh`. Su un'installazione precedente si aggiunge con:
+
+  ```sh
+  sudo ln -sf ~/canti-in-chiesa/deploy/kiosk-ctl.sh /usr/local/bin/kiosk
+  ```
+
+### 9. Manutenzione
 
 ```sh
 sudo systemctl status canti        # stato del server
 journalctl -u canti -f             # log in tempo reale
 sudo systemctl restart canti       # dopo aver cambiato il .env
+kiosk stop                         # torna al desktop del Pi (punto 8)
 ```
 
 - **La pagina di proiezione è bloccata o vecchia**: Regia → *Ricarica* (pagina di proiezione).
